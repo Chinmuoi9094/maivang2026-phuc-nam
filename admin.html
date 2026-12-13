@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin - Giveaway Khăn Chín Muồi</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="bg-gray-100 min-h-screen p-4 md:p-8">
+
+  <!-- Đăng nhập -->
+  <div id="loginBox" class="max-w-sm mx-auto bg-white p-6 rounded-2xl shadow mt-20">
+    <h2 class="text-xl font-bold text-center mb-4">🔐 Đăng nhập Admin</h2>
+    <input type="password" id="adminPass" placeholder="Nhập mật khẩu quản trị"
+      class="w-full border rounded-lg px-3 py-2 mb-3" />
+    <button onclick="login()" class="w-full bg-indigo-600 text-white py-2 rounded-lg font-semibold">
+      Đăng nhập
+    </button>
+  </div>
+
+  <!-- Bảng điều khiển -->
+  <div id="dashboard" class="hidden max-w-5xl mx-auto space-y-6">
+    <div class="bg-gradient-to-r from-rose-700 to-purple-800 text-white rounded-2xl p-6 text-center shadow-lg">
+      <h1 class="text-2xl font-extrabold">🎁 QUAY SỐ: 1 KHĂN CHÍN MUỒI VER CHỮ KÝ</h1>
+      <p id="poolInfo" class="text-pink-200 text-sm mt-1 mb-4">Đang tải dữ liệu...</p>
+      <div class="bg-black/30 rounded-xl py-6 px-4 max-w-md mx-auto mb-5">
+        <div id="slotHandle" class="text-3xl font-extrabold text-yellow-300">@chua_quay</div>
+        <div id="slotMeta" class="text-sm mt-2">Sẵn sàng quay số theo trọng số Slot</div>
+      </div>
+      <button id="drawBtn" onclick="startDraw()"
+        class="bg-yellow-400 hover:bg-yellow-300 text-gray-900 font-extrabold px-8 py-3 rounded-full shadow-lg">
+        🎲 QUAY CHỌN NGƯỜI THẮNG
+      </button>
+    </div>
+
+    <div class="bg-white rounded-2xl shadow p-6">
+      <div class="flex justify-between items-center mb-4">
+        <h2 class="text-lg font-bold">📋 Danh sách Bill cần duyệt</h2>
+        <button onclick="loadData()" class="text-sm bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg">
+          🔄 Làm mới
+        </button>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm text-left">
+          <thead class="bg-gray-50 text-xs uppercase">
+            <tr>
+              <th class="p-3">Threads & Mã</th>
+              <th class="p-3">Số tiền</th>
+              <th class="p-3">Ảnh Bill</th>
+              <th class="p-3">Trạng thái</th>
+              <th class="p-3 text-right">Duyệt</th>
+            </tr>
+          </thead>
+          <tbody id="billsTable" class="divide-y"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal xem ảnh -->
+  <div id="imgModal" onclick="this.classList.add('hidden')"
+    class="hidden fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50 cursor-pointer">
+    <img id="modalImg" class="max-h-[90vh] max-w-[90vw] rounded-lg" />
+  </div>
+
+  <script>
+    // --- THAY 2 DÒNG NÀY BẰNG THÔNG TIN SUPABASE CỦA BẠN ---
+    const SUPABASE_URL = 'https://ykyeaxgtztbrjbyafoxd.supabase.co/rest/v1/';
+    const SUPABASE_ANON_KEY = 'sb_publishable_tQSMNG7V7gofDv-UToUgoA_D_cpeV42';
+    const ADMIN_PASSWORD = 'chinmuoi2026'; // Đổi mật khẩu Admin tại đây
+
+    const SLOT_UNIT = 225308;
+    const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const fmt = (n) => Number(n || 0).toLocaleString('vi-VN') + 'đ';
+    let pool = [];
+
+    function login() {
+      const input = document.getElementById('adminPass').value;
+      if (input === ADMIN_PASSWORD) {
+        sessionStorage.setItem('admin_ok', '1');
+        document.getElementById('loginBox').classList.add('hidden');
+        document.getElementById('dashboard').classList.remove('hidden');
+        loadData();
+      } else {
+        alert('Sai mật khẩu!');
+      }
+    }
+
+    async function loadData() {
+      const { data: bills } = await db
+        .from('bills')
+        .select('*, participants(id, threads_username, personal_code, has_won)')
+        .order('created_at', { ascending: false });
+
+      // Tính bể quay số
+      const map = {};
+      (bills || []).forEach(b => {
+        const p = b.participants;
+        if (!p) return;
+        if (!map[p.id]) map[p.id] = { ...p, approvedAmount: 0 };
+        if (b.status === 'approved') map[p.id].approvedAmount += b.amount;
+      });
+
+      pool = Object.values(map)
+        .map(u => ({ ...u, slots: Math.floor(u.approvedAmount / SLOT_UNIT) }))
+        .filter(u => u.slots >= 1 && !u.has_won);
+
+      const totalSlots = pool.reduce((sum, u) => sum + u.slots, 0);
+      document.getElementById('poolInfo').textContent =
+        `Đủ điều kiện quay: ${pool.length} người chơi • Tổng ${totalSlots} slot hợp lệ`;
+
+      const badge = {
+        pending: '<span class="bg-yellow-100 text-yellow-800 px-2 py-1 rounded text-xs">Chờ duyệt</span>',
+        approved: '<span class="bg-green-100 text-green-800 px-2 py-1 rounded text-xs">Đã duyệt</span>',
+        rejected: '<span class="bg-red-100 text-red-800 px-2 py-1 rounded text-xs">Từ chối</span>'
+      };
+
+      document.getElementById('billsTable').innerHTML = (bills || []).map(b => `
+        <tr class="hover:bg-gray-50">
+          <td class="p-3">
+            <b>@${b.participants?.threads_username || ''}</b>
+            <div class="text-xs text-gray-500 font-mono">${b.participants?.personal_code || ''}</div>
+          </td>
+          <td class="p-3 font-bold">${fmt(b.amount)}</td>
+          <td class="p-3">
+            <button onclick="viewImg('${b.bill_image_url}')" class="text-blue-600 underline text-xs">Xem ảnh bill</button>
+          </td>
+          <td class="p-3">${badge[b.status]}</td>
+          <td class="p-3 text-right space-x-1">
+            <button onclick="setStatus(${b.id}, 'approved')" class="px-2 py-1 bg-green-600 text-white text-xs rounded">Duyệt</button>
+            <button onclick="setStatus(${b.id}, 'rejected')" class="px-2 py-1 bg-red-500 text-white text-xs rounded">Từ chối</button>
+          </td>
+        </tr>`).join('');
+    }
+
+    function viewImg(url) {
+      document.getElementById('modalImg').src = url;
+      document.getElementById('imgModal').classList.remove('hidden');
+    }
+
+    async function setStatus(billId, status) {
+      await db.from('bills').update({ status }).eq('id', billId);
+      loadData();
+    }
+
+    async function startDraw() {
+      if (pool.length === 0) return alert('Chưa có ai đủ tối thiểu 1 slot (225.308đ) được duyệt!');
+
+      const btn = document.getElementById('drawBtn');
+      btn.disabled = true;
+
+      // Tạo bể vé theo trọng số slot
+      const tickets = [];
+      pool.forEach(u => {
+        for (let i = 0; i < u.slots; i++) tickets.push(u);
+      });
+
+      const interval = setInterval(() => {
+        const r = pool[Math.floor(Math.random() * pool.length)];
+        document.getElementById('slotHandle').textContent = '@' + r.threads_username;
+        document.getElementById('slotMeta').textContent = `Mã: ${r.personal_code} • ${r.slots} slot`;
+      }, 70);
+
+      const randomBuffer = new Uint32Array(1);
+      crypto.getRandomValues(randomBuffer);
+      const winner = tickets[randomBuffer[0] % tickets.length];
+
+      await db.from('participants').update({ has_won: true }).eq('id', winner.id);
+
+      setTimeout(() => {
+        clearInterval(interval);
+        document.getElementById('slotHandle').textContent = '🏆 @' + winner.threads_username;
+        document.getElementById('slotMeta').textContent =
+          `Mã: ${winner.personal_code} • Sở hữu ${winner.slots}/${tickets.length} slot`;
+        btn.disabled = false;
+        loadData();
+      }, 2500);
+    }
+
+    if (sessionStorage.getItem('admin_ok') === '1') {
+      document.getElementById('loginBox').classList.add('hidden');
+      document.getElementById('dashboard').classList.remove('hidden');
+      loadData();
+    }
+  </script>
+</body>
+</html>
