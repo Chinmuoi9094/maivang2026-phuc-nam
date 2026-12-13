@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Giveaway Khăn Chín Muồi Ver Chữ Ký</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="bg-gradient-to-br from-rose-900 via-purple-900 to-indigo-950 min-h-screen py-8 px-4 text-gray-800">
+  <div class="max-w-lg mx-auto space-y-5">
+
+    <!-- Banner thông tin -->
+    <div class="bg-white/10 backdrop-blur-md border border-white/20 text-white rounded-2xl p-6 text-center shadow-xl">
+      <span class="inline-block bg-yellow-400 text-gray-900 text-xs font-extrabold px-3 py-1 rounded-full mb-3">
+        🎁 QUÀ TẶNG: 1 KHĂN CHÍN MUỒI VER CHỮ KÝ
+      </span>
+      <h1 class="text-2xl font-extrabold">GIVEAWAY LUCKY DRAW</h1>
+      <p class="text-sm text-pink-200 mt-1">⏰ 09:00 ngày 17/12/2026 – 22:00 ngày 19/12/2026</p>
+      <p class="text-xs text-white/80 mt-2">
+        Mỗi <b>225.308đ</b> = <b>1 slot</b> (1 tài khoản Threads nộp nhiều bill sẽ tự cộng dồn)
+      </p>
+      <!-- Chỉ hiện số người tham gia, KHÔNG hiện tổng tiền -->
+      <div class="mt-4 inline-flex items-center gap-2 bg-black/30 px-4 py-2 rounded-xl">
+        <span class="text-xs uppercase text-gray-300">Số người tham gia:</span>
+        <span id="participantCount" class="text-xl font-extrabold text-yellow-300">...</span>
+      </div>
+    </div>
+
+    <!-- Form nộp bill -->
+    <div class="bg-white rounded-2xl shadow-2xl p-6">
+      <h2 class="text-lg font-bold text-purple-900 mb-4">📸 Nộp hóa đơn tham gia</h2>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-semibold">Tài khoản Threads (1 tài khoản duy nhất)</label>
+          <input type="text" id="threadsInput" placeholder="@username_cua_ban"
+            class="mt-1 w-full rounded-lg border px-3 py-2 focus:outline-none focus:ring-2 focus:ring-purple-500" />
+        </div>
+        <div>
+          <label class="block text-sm font-semibold">Số tiền trên hóa đơn này (VNĐ)</label>
+          <input type="number" id="amountInput" min="1000" placeholder="VD: 500000"
+            class="mt-1 w-full rounded-lg border px-3 py-2 focus:outline-none focus:ring-2 focus:ring-purple-500" />
+          <p id="slotPreview" class="text-xs text-purple-700 font-medium mt-1">Quy đổi bill này: 0 slot</p>
+        </div>
+        <div>
+          <label class="block text-sm font-semibold">Ảnh chụp hóa đơn (Tối đa 5MB)</label>
+          <input type="file" id="billImage" accept="image/*" class="mt-1 w-full text-sm" />
+        </div>
+        <button type="button" id="submitBtn" onclick="handleSubmit()"
+          class="w-full bg-purple-600 hover:bg-purple-700 text-white font-bold py-3 rounded-xl transition">
+          Gửi hóa đơn & Cập nhật Slot
+        </button>
+      </div>
+      <div id="submitResult" class="hidden mt-4 p-4 rounded-xl text-sm"></div>
+    </div>
+
+    <!-- Tra cứu mã cá nhân -->
+    <div class="bg-white rounded-2xl shadow-xl p-6">
+      <h2 class="text-lg font-bold text-indigo-900 mb-3">🔍 Kiểm tra Slot của bạn</h2>
+      <div class="flex gap-2">
+        <input type="text" id="lookupInput" placeholder="Nhập mã cá nhân (CM-xxxxxx) hoặc Threads"
+          class="flex-1 rounded-lg border px-3 py-2 text-sm" />
+        <button type="button" onclick="checkSlots()"
+          class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-4 py-2 rounded-lg">
+          Kiểm tra
+        </button>
+      </div>
+      <div id="lookupResult" class="hidden mt-4 space-y-3"></div>
+    </div>
+
+  </div>
+
+  <script>
+    // --- THAY 2 DÒNG NÀY BẰNG THÔNG TIN SUPABASE CỦA BẠN ---
+    const SUPABASE_URL = 'https://ykyeaxgtztbrjbyafoxd.supabase.co/rest/v1/';
+    const SUPABASE_ANON_KEY = 'sb_publishable_tQSMNG7V7gofDv-UToUgoA_D_cpeV42';
+
+    const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    // --- CẤU HÌNH THỂ LỆ ---
+    const SLOT_UNIT = 225308;
+    const START_TIME = new Date('2026-12-17T09:00:00+07:00').getTime();
+    const END_TIME = new Date('2026-12-19T22:00:00+07:00').getTime();
+
+    const fmt = (n) => Number(n || 0).toLocaleString('vi-VN') + 'đ';
+    const normalizeThreads = (raw) => String(raw || '').trim().toLowerCase().replace(/^@+/, '').replace(/\s+/g, '');
+
+    async function loadStats() {
+      const { count } = await db.from('participants').select('*', { count: 'exact', head: true });
+      document.getElementById('participantCount').textContent = count || 0;
+
+      const now = Date.now();
+      const btn = document.getElementById('submitBtn');
+      if (now < START_TIME) {
+        btn.disabled = true;
+        btn.textContent = '⏳ Chưa đến giờ mở (9:00 ngày 17/12/2026)';
+        btn.classList.add('opacity-50', 'cursor-not-allowed');
+      } else if (now > END_TIME) {
+        btn.disabled = true;
+        btn.textContent = '🔒 Giveaway đã kết thúc';
+        btn.classList.add('opacity-50', 'cursor-not-allowed');
+      }
+    }
+
+    document.getElementById('amountInput').addEventListener('input', (e) => {
+      const val = parseInt(e.target.value || '0', 10);
+      document.getElementById('slotPreview').textContent =
+        `Quy đổi bill này: ${Math.floor(val / SLOT_UNIT)} slot (dư ${fmt(val % SLOT_UNIT)} sẽ được cộng dồn)`;
+    });
+
+    async function handleSubmit() {
+      const now = Date.now();
+      if (now < START_TIME) return alert('Giveaway chưa bắt đầu (Mở từ 9:00 ngày 17/12/2026).');
+      if (now > END_TIME) return alert('Giveaway đã kết thúc vào 22:00 ngày 19/12/2026.');
+
+      const threads = normalizeThreads(document.getElementById('threadsInput').value);
+      const amount = parseInt(document.getElementById('amountInput').value || '0', 10);
+      const file = document.getElementById('billImage').files[0];
+      const btn = document.getElementById('submitBtn');
+      const box = document.getElementById('submitResult');
+
+      if (!threads || threads.length < 2 || !amount || amount <= 0 || !file) {
+        box.className = 'mt-4 p-4 rounded-xl text-sm bg-red-50 text-red-700';
+        box.textContent = '❌ Vui lòng điền đủ tài khoản Threads, số tiền hợp lệ và chọn ảnh hóa đơn.';
+        box.classList.remove('hidden');
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        box.className = 'mt-4 p-4 rounded-xl text-sm bg-red-50 text-red-700';
+        box.textContent = '❌ Ảnh hóa đơn không được vượt quá 5MB.';
+        box.classList.remove('hidden');
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Đang tải ảnh & lưu...';
+      box.classList.add('hidden');
+
+      try {
+        // 1. Tìm hoặc tạo mới người chơi
+        let { data: participant } = await db
+          .from('participants')
+          .select('*')
+          .eq('threads_username', threads)
+          .maybeSingle();
+
+        if (!participant) {
+          const personalCode = 'CM-' + Math.floor(100000 + Math.random() * 900000);
+          const { data: created, error: createErr } = await db
+            .from('participants')
+            .insert({ threads_username: threads, personal_code: personalCode })
+            .select()
+            .single();
+          if (createErr) throw createErr;
+          participant = created;
+        }
+
+        // 2. Tải ảnh lên Supabase Storage (bucket: bills)
+        const ext = file.name.split('.').pop() || 'jpg';
+        const fileName = `${participant.personal_code}_${Date.now()}.${ext}`;
+        const { error: uploadErr } = await db.storage.from('bills').upload(fileName, file);
+        if (uploadErr) throw uploadErr;
+
+        const { data: urlData } = db.storage.from('bills').getPublicUrl(fileName);
+
+        // 3. Lưu hóa đơn vào bảng bills
+        const { error: billErr } = await db.from('bills').insert({
+          participant_id: participant.id,
+          amount: amount,
+          bill_image_url: urlData.publicUrl,
+          status: 'pending'
+        });
+        if (billErr) throw billErr;
+
+        // 4. Tự động lưu mã cá nhân vào trình duyệt
+        localStorage.setItem('my_code', participant.personal_code);
+        localStorage.setItem('my_threads', participant.threads_username);
+        document.getElementById('lookupInput').value = participant.personal_code;
+
+        box.className = 'mt-4 p-4 rounded-xl text-sm bg-green-50 text-green-900';
+        box.innerHTML = `<b>🎉 Nộp bill thành công!</b><br>Mã cá nhân (đã tự lưu): <b class="font-mono text-purple-700 text-base">${participant.personal_code}</b>`;
+        box.classList.remove('hidden');
+
+        document.getElementById('amountInput').value = '';
+        document.getElementById('billImage').value = '';
+        document.getElementById('slotPreview').textContent = 'Quy đổi bill này: 0 slot';
+
+        await loadStats();
+        await checkSlots(participant.personal_code);
+      } catch (err) {
+        box.className = 'mt-4 p-4 rounded-xl text-sm bg-red-50 text-red-700';
+        box.textContent = '❌ Lỗi: ' + err.message;
+        box.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Gửi hóa đơn & Cập nhật Slot';
+      }
+    }
+
+    async function checkSlots(codeOverride) {
+      const q = (codeOverride || document.getElementById('lookupInput').value).trim();
+      if (!q) return;
+      const box = document.getElementById('lookupResult');
+
+      const qThreads = normalizeThreads(q);
+      const { data: participant } = await db
+        .from('participants')
+        .select('*')
+        .or(`personal_code.ilike.${q},threads_username.eq.${qThreads}`)
+        .maybeSingle();
+
+      box.classList.remove('hidden');
+      if (!participant) {
+        box.innerHTML = `<p class="text-sm text-red-600">❌ Không tìm thấy mã cá nhân hoặc tài khoản Threads này.</p>`;
+        return;
+      }
+
+      const { data: bills } = await db
+        .from('bills')
+        .select('*')
+        .eq('participant_id', participant.id)
+        .order('created_at', { ascending: false });
+
+      let approvedAmount = 0, pendingAmount = 0;
+      (bills || []).forEach(b => {
+        if (b.status === 'approved') approvedAmount += b.amount;
+        if (b.status === 'pending') pendingAmount += b.amount;
+      });
+
+      const approvedSlots = Math.floor(approvedAmount / SLOT_UNIT);
+      const estimatedSlots = Math.floor((approvedAmount + pendingAmount) / SLOT_UNIT);
+
+      const badge = {
+        pending: '<span class="bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded text-xs">Chờ duyệt</span>',
+        approved: '<span class="bg-green-100 text-green-800 px-2 py-0.5 rounded text-xs">Đã duyệt</span>',
+        rejected: '<span class="bg-red-100 text-red-800 px-2 py-0.5 rounded text-xs">Từ chối</span>'
+      };
+
+      box.innerHTML = `
+        <div class="p-4 rounded-xl bg-indigo-50">
+          <div class="flex justify-between font-bold">
+            <span>@${participant.threads_username}</span>
+            <span class="font-mono">${participant.personal_code}</span>
+          </div>
+          <div class="grid grid-cols-2 gap-3 mt-3 text-center">
+            <div class="bg-white p-2 rounded-lg">
+              <div class="text-xs text-gray-500">Slot đã duyệt</div>
+              <div class="text-2xl font-extrabold text-green-600">${approvedSlots}</div>
+              <div class="text-[11px] text-gray-400">${fmt(approvedAmount)}</div>
+            </div>
+            <div class="bg-white p-2 rounded-lg">
+              <div class="text-xs text-gray-500">Chờ duyệt</div>
+              <div class="text-lg font-bold text-yellow-600 mt-1">${fmt(pendingAmount)}</div>
+              <div class="text-[11px] text-gray-400">Dự kiến: ${estimatedSlots} slot</div>
+            </div>
+          </div>
+        </div>
+        <div class="space-y-1">
+          ${(bills || []).map(b => `<div class="flex justify-between text-xs bg-gray-50 px-3 py-2 rounded"><b>${fmt(b.amount)}</b>${badge[b.status]}</div>`).join('')}
+        </div>`;
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      loadStats();
+      const savedCode = localStorage.getItem('my_code');
+      const savedThreads = localStorage.getItem('my_threads');
+      if (savedThreads) document.getElementById('threadsInput').value = savedThreads;
+      if (savedCode) {
+        document.getElementById('lookupInput').value = savedCode;
+        checkSlots(savedCode);
+      }
+    });
+  </script>
+</body>
+</html>
